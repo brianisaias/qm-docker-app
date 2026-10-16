@@ -113,7 +113,12 @@ class LocalControls:
 
     def show_files(self):
         if self.method.get() != "local":
-            self.send_command("pwd; ls -lh")
+            from .remote_files_window import RemoteFilesWindow
+            window = getattr(self, "remote_files_window", None)
+            if window is not None and window.winfo_exists():
+                window.lift()
+            else:
+                self.remote_files_window = RemoteFilesWindow(self)
             return
         path = self.compose_path.get()
         self.activity.set("Opening the local shared work folder…")

@@ -18,7 +18,6 @@ from .system_tools import run_command, find_program
 
 from .terminal_process import TerminalProcess
 from .ssh_login import LoginSecret
-from .school_network import WARNING, detect_school_network
 
 class ConnectionControls:
     def connect(self):
@@ -45,10 +44,6 @@ class ConnectionControls:
                 return
 
         else:
-            if not self.network_approved or self.network_checking:
-                self.password.set("")
-                self.activity.set(WARNING)
-                return
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", username):
                 self.password.set("")
                 self.activity.set("Enter your Bronco ID without @ or spaces.")
@@ -76,6 +71,7 @@ class ConnectionControls:
         self.calculating = False
         self.disconnecting = False
         self.cancel_connection = False
+        self.connection_error = ""
         self.received = ""
         self.location_marker = ""
         self.user_status.set("Current user: checking…")
@@ -188,10 +184,6 @@ class ConnectionControls:
                 ]
 
             else:
-                approved, network_message = detect_school_network()
-                self.events.put(("network_checked", (approved, network_message)))
-                if not approved:
-                    raise RuntimeError(WARNING)
                 ssh = find_program("ssh")
 
                 remote_command = (

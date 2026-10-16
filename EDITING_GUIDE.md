@@ -20,6 +20,8 @@ Every action has an explanation beside its button. The current status and termin
 | `app_code/connection_manager.py` | Docker/SSH terminal connection and disconnection |
 | `app_code/calculation_controls.py` | Run/stop pw.x, input files, max account action |
 | `app_code/docker_controls.py` | Docker state, container shutdown, saved YAML selection |
+| `app_code/remote_files.py` | School SFTP operations and file transfer safeguards |
+| `app_code/remote_files_window.py` | School browser, editor, example, and calculation actions |
 | `app_code/file_manager.py` | Local browse/import/rename/delete operations |
 | `app_code/terminal_display.py` | Keyboard input, terminal rendering, password prompts |
 | `app_code/status_events.py` | Background event handling, messages and window closing |

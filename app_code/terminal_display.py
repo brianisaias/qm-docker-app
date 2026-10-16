@@ -5,6 +5,15 @@ import secrets
 
 class TerminalDisplay:
     def terminal_key(self, event):
+        # Command+1/2/3 on macOS and Control+1/2/3 elsewhere stay safe when
+        # the terminal has focus; Option+number can type special characters.
+        if event.state & (4 | 16) and event.keysym in ("1", "2", "3"):
+            tabs = self.sections.tabs()
+            self.sections.select(tabs[int(event.keysym) - 1])
+            return "break"
+        if event.state & (4 | 16) and event.keysym.lower() == "o":
+            self.show_files()
+            return "break"
         if event.state & 4 and event.keysym.lower() == "v":
             return self.paste_terminal()
 

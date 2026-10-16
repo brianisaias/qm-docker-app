@@ -9,7 +9,7 @@ import threading
 
 
 def missing_packages():
-    required = ["pyte"]
+    required = ["pyte", "paramiko", "truststore"]
     if sys.platform == "win32":
         required.append("winpty")
     elif sys.platform == "darwin":
