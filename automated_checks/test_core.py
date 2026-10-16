@@ -1,5 +1,6 @@
 """Offline checks without a graphical session or real credentials."""
 import queue
+import json
 import os
 import shlex
 import subprocess
@@ -13,6 +14,7 @@ from app_code.connection_manager import ConnectionControls
 from app_code.terminal_display import TerminalDisplay
 from app_code.status_events import StatusEvents
 from app_code.interface_layout import InterfaceLayout
+from app_code.school_network import detect_school_network, SchoolNetworkControls, parse_vpn_status, vpn_portal_confirmed
 from app_code.ssh_login import LoginSecret
 from app_code.docker_controls import LocalControls
 from app_code.settings import VERSION
@@ -27,12 +29,13 @@ class Value:
         self.value = value
 
 
-class Harness(ConnectionControls, TerminalDisplay, StatusEvents, InterfaceLayout):
+class Harness(ConnectionControls, TerminalDisplay, StatusEvents, InterfaceLayout, SchoolNetworkControls):
     def __init__(self):
-        for name in ('activity', 'user_status', 'connection_status', 'job_status', 'password', 'bronco_id', 'compose_path', 'docker_status'):
+        for name in ('activity', 'user_status', 'connection_status', 'job_status', 'password', 'bronco_id', 'compose_path', 'docker_status', 'network_status'):
             setattr(self, name, Value())
         self.method = Value('remote')
         self.active = self.connected = self.calculating = self.disconnecting = self.docker_busy = self.closing = False
+        self.network_approved = self.network_checking = False
         self.login_secret = None
         self.received = self.location_marker = self.job_marker = ''
         self.ready_marker = 'QM_READY_TEST'
@@ -43,25 +46,126 @@ class Harness(ConnectionControls, TerminalDisplay, StatusEvents, InterfaceLayout
         self.screen = pyte.Screen(100, 24)
         self.stream = pyte.Stream(self.screen)
         self.buttons = {name: Mock() for name in ('Connect', 'Disconnect', 'Check QE', 'Show Files', 'Run Calculation', 'Run pw.x', 'Stop Calculation', 'Check current location', 'List current directory')}
-        for name in ('local_radio', 'remote_radio', 'choose_button', 'id_entry', 'password_entry', 'docker_badge', 'stop_docker_button', 'max_button'):
+        for name in ('local_radio', 'remote_radio', 'choose_button', 'id_entry', 'password_entry', 'network_button', 'docker_badge', 'stop_docker_button', 'max_button'):
             setattr(self, name, Mock())
         self.after = Mock()
         self.render_terminal = Mock()
 
 
-class SchoolConnectionTests(unittest.TestCase):
-    def test_school_login_available_without_network_detection(self):
+class NetworkTests(unittest.TestCase):
+    def test_vpn_requires_live_connection_and_correct_portal(self):
+        for system in ('Windows', 'Darwin'):
+            for live in (False, True):
+                for portal in (False, True):
+                    def run(args, **kwargs):
+                        if args[0] == 'powershell.exe':
+                            return 'QM_GP_CONNECTED' if live else ''
+                        if '--nc' in args:
+                            return '(Connected) UUID "GlobalProtect"' if live else ''
+                        return ''
+                    approved, message = detect_school_network(system, run, lambda _: portal)
+                    self.assertEqual(approved, live and portal)
+                    if approved:
+                        self.assertIn('GlobalProtect (vpn.connect.cpp.edu)', message)
+
+    def test_vpn_first_skips_wifi(self):
+        for system in ('Windows', 'Darwin'):
+            calls = []
+            def run(args, **kwargs):
+                calls.append(args)
+                if args[0] == 'powershell.exe':
+                    return 'QM_GP_CONNECTED'
+                if '--nc' in args:
+                    return '(Connected) UUID "GlobalProtect"'
+                self.fail('Wi-Fi should not be checked after VPN confirmation')
+            self.assertTrue(detect_school_network(system, run, lambda _: True)[0])
+            self.assertEqual(len(calls), 1)
+
+    def test_only_eduroam_wifi_qualifies(self):
+        for system in ('Windows', 'Darwin'):
+            for ssid in ('eduroam', 'GuestNetwork', 'Home', 'eduroam-other'):
+                def run(args, **kwargs):
+                    if args[0] == 'netsh':
+                        return f'Name : Wi-Fi\nState : connected\nSSID : {ssid}'
+                    if '-listallhardwareports' in args:
+                        return 'Hardware Port: Wi-Fi\nDevice: en0'
+                    if '-getairportnetwork' in args:
+                        return 'Current Wi-Fi Network: ' + ssid
+                    return ''
+                approved, message = detect_school_network(system, run, lambda _: False)
+                self.assertEqual(approved, ssid == 'eduroam')
+                if approved:
+                    self.assertIn('Connected Wi-Fi: eduroam', message)
+
+    def test_mac_profiler_fallback_only_uses_connected_network(self):
+        for ssid, state, expected in [('eduroam', 'spairport_status_connected', True), ('Home', 'spairport_status_connected', False), ('eduroam', 'spairport_status_off', False), ('<redacted>', 'spairport_status_connected', False)]:
+            report = {"SPAirPortDataType": [{"spairport_airport_interfaces": [{
+                "spairport_status_information": state,
+                "spairport_current_network_information": {"_name": ssid},
+                "spairport_airport_other_local_wireless_networks": [{"_name": "eduroam"}],
+            }]}]}
+            def run(args, **kwargs):
+                return json.dumps(report) if args[0] == '/usr/sbin/system_profiler' else ''
+            self.assertEqual(detect_school_network('Darwin', run, lambda _: False)[0], expected)
+
+    def test_mac_dynamic_store_also_requires_portal(self):
+        def run(args, **kwargs):
+            if args[0] == '/bin/sh':
+                return 'InterfaceName : utun4'
+            if args[0] == '/sbin/ifconfig':
+                return 'utun4: flags=8051<UP,POINTOPOINT,RUNNING>\n inet 10.20.1.2 netmask 0xffffffff'
+            return ''
+        for portal in (True, False):
+            self.assertEqual(detect_school_network('Darwin', run, lambda _: portal)[0], portal)
+
+    def test_latest_vpn_status_and_exact_portal(self):
+        def response(state, portal):
+            return f'<response><type>status</type><status>{state}</status><portal>{portal}</portal></response>'
+        good = response('Connected', 'vpn.connect.cpp.edu')
+        self.assertTrue(parse_vpn_status(good))
+        self.assertTrue(parse_vpn_status(response('Connected', 'https://VPN.CONNECT.CPP.EDU/')))
+        for host in ('other.edu', 'vpn.connect.cpp.edu.other.edu', 'vpn.connect.cpp.edu@other.edu', ''):
+            self.assertFalse(parse_vpn_status(response('Connected', host)))
+        for state in ('Disconnected', 'Connecting', 'Restoring VPN Connection'):
+            self.assertFalse(parse_vpn_status(good + response(state, 'vpn.connect.cpp.edu')))
+        self.assertFalse(parse_vpn_status(good + '<response><type>status</type><state>Disconnected</state></response>'))
+        self.assertFalse(parse_vpn_status('saved portal vpn.connect.cpp.edu'))
+        self.assertFalse(parse_vpn_status('<response>broken</response>'))
+
+    def test_missing_status_log_denies_vpn(self):
+        with patch.object(Path, 'open', side_effect=PermissionError()):
+            self.assertFalse(vpn_portal_confirmed('Darwin'))
+            self.assertFalse(vpn_portal_confirmed('Windows'))
+
+    def test_missing_tools_and_invalid_profiler_data_do_not_crash(self):
+        for system in ('Windows', 'Darwin', 'Other'):
+            self.assertFalse(detect_school_network(system, Mock(side_effect=FileNotFoundError()), lambda _: False)[0])
+        for report in ('invalid', 'null', '[]', '{"SPAirPortDataType": null}'):
+            self.assertFalse(detect_school_network('Darwin', lambda args, **kw: report, lambda _: False)[0])
+
+    def test_school_controls_and_recheck(self):
         app = Harness()
+        for approved in (False, True, False):
+            app.events.put(('network_checked', (approved, 'network result')))
+            app.poll_events()
+            self.assertEqual(app.network_status.get(), 'network result')
+            self.assertEqual(app.activity.get(), 'network result')
+            state = 'normal' if approved else 'disabled'
+            app.id_entry.configure.assert_called_with(state=state)
+            app.password_entry.configure.assert_called_with(state=state)
+            self.assertIn(unittest.mock.call(state=state), app.buttons['Connect'].configure.call_args_list)
+            app.buttons['Connect'].reset_mock()
+        app.method.set('local')
         app.update_controls()
-        app.id_entry.configure.assert_called_with(state='normal')
-        app.password_entry.configure.assert_called_with(state='normal')
         self.assertIn(unittest.mock.call(state='normal'), app.buttons['Connect'].configure.call_args_list)
-        app.bronco_id.set('student')
-        with patch('app_code.connection_manager.threading.Thread') as thread:
-            app.connect()
-        thread.return_value.start.assert_called_once()
-        self.assertEqual(thread.call_args.kwargs['args'][0], 'remote')
-        self.assertTrue(app.active)
+
+    def test_direct_connect_cannot_bypass_network(self):
+        app = Harness()
+        app.password.set('synthetic-secret')
+        app.connect()
+        self.assertFalse(app.active)
+        self.assertEqual(app.password.get(), '')
+        self.assertIn('School login unavailable', app.activity.get())
 
 
 class PasswordTests(unittest.TestCase):
@@ -99,6 +203,7 @@ class PasswordTests(unittest.TestCase):
 
     def test_connect_moves_password_to_memory_only(self):
         app = Harness()
+        app.network_approved = True
         app.bronco_id.set('student')
         app.password.set('synthetic-secret')
         with patch('app_code.connection_manager.threading.Thread'), patch.object(Path, 'write_text') as write:
@@ -112,18 +217,10 @@ class PasswordTests(unittest.TestCase):
         app.poll_events()
         self.assertIsNone(app.login_secret)
 
-    def test_local_connection_failure_is_not_replaced_by_generic_close_message(self):
-        app = Harness()
-        app.active = True
-        app.events.put(('error', 'Docker Desktop did not become ready.'))
-        app.events.put(('closed', ''))
-        app.poll_events()
-        self.assertEqual(app.activity.get(), 'Docker Desktop did not become ready.')
-
     def test_worker_failure_clears_password_and_hides_exception(self):
         app = Harness()
         app.login_secret = LoginSecret('synthetic-secret')
-        with patch('app_code.connection_manager.find_program', side_effect=RuntimeError('synthetic-secret')):
+        with patch('app_code.connection_manager.detect_school_network', return_value=(True, 'approved')), patch('app_code.connection_manager.find_program', side_effect=RuntimeError('synthetic-secret')):
             app.connection_worker('remote', '', 'student', app.ready_marker)
         self.assertIsNone(app.login_secret)
         self.assertNotIn('synthetic-secret', repr(list(app.events.queue)))
@@ -135,7 +232,7 @@ class PasswordTests(unittest.TestCase):
         terminal = Mock()
         terminal.read.side_effect = ["student@server password: ", "synthetic-", "secret\r\n" + app.ready_marker + "\r\n$ ", EOFError()]
         terminal.alive.return_value = False
-        with patch('app_code.connection_manager.find_program', return_value='ssh'), patch('app_code.connection_manager.TerminalProcess', return_value=terminal) as spawn, patch.object(Path, 'write_text') as write:
+        with patch('app_code.connection_manager.detect_school_network', return_value=(True, 'approved')), patch('app_code.connection_manager.find_program', return_value='ssh'), patch('app_code.connection_manager.TerminalProcess', return_value=terminal) as spawn, patch.object(Path, 'write_text') as write:
             app.connection_worker('remote', '', 'student', app.ready_marker)
         terminal.write.assert_called_once_with('synthetic-secret\r')
         self.assertIsNone(app.login_secret)

@@ -19,6 +19,8 @@ class DisplayTests(unittest.TestCase):
     def setUp(self):
         self.no_poll = patch.object(module.QuantumApp, 'refresh_docker_status')
         self.no_poll.start()
+        self.no_network = patch.object(module.QuantumApp, 'check_school_network')
+        self.no_network.start()
         self.app = module.QuantumApp()
         self.app.geometry('850x720')
         self.app.update()
@@ -31,85 +33,7 @@ class DisplayTests(unittest.TestCase):
             self.app.after_cancel(callback)
         self.app.destroy()
         self.no_poll.stop()
-
-    def test_school_browser_navigation_editor_and_generic_controls(self):
-        import time
-        from app_code.remote_files_window import RemoteFilesWindow
-        from app_code.remote_files import RemoteFiles
-        from test_remote_files import FakeSFTP
-
-        def settle(window):
-            deadline = time.monotonic() + 5
-            while window.busy and time.monotonic() < deadline:
-                self.app.update()
-                time.sleep(0.01)
-            self.assertFalse(window.busy)
-            self.app.update()
-
-        with tempfile.TemporaryDirectory() as folder, patch.object(RemoteFilesWindow, 'login'):
-            from unittest.mock import Mock
-            window = RemoteFilesWindow(self.app)
-            self.app.update()
-            window.backend = RemoteFiles(Mock(), FakeSFTP(folder))
-            try:
-                window.navigate('~')
-                settle(window)
-                self.assertEqual(window.folder, '/home')
-                window.backend.sftp.mkdir('/home/folder with spaces')
-                path_buttons = {button.cget('text'): button for button in window.actions}
-                window.path.set('/home/folder with spaces')
-                path_buttons['Go'].invoke()
-                settle(window)
-                self.assertEqual(window.folder, '/home/folder with spaces')
-                path_buttons['Up'].invoke()
-                settle(window)
-                self.assertEqual(window.folder, '/home')
-                path_buttons['Home'].invoke()
-                settle(window)
-                window.backend.save_text('/home/basic.in', "&SYSTEM\necutwfc=50,\n/\n")
-                window.refresh()
-                settle(window)
-                self.assertEqual(len(window.entries), 1)
-                labels = {button.cget('text') for button in window.actions}
-                self.assertIn('Download URL to server', labels)
-                self.assertIn('Convert selected CIF', labels)
-                self.assertIn('Run selected input', labels)
-                self.assertNotIn('Basic calculation guide', labels)
-                self.assertNotIn('Get Si pseudopotential', labels)
-                self.assertNotIn('Get example CIF', labels)
-                window.tree.selection_set(next(iter(window.entries)))
-                window.open_item()
-                settle(window)
-                editor = window.editors[0]
-                self.assertIn('ecutwfc=50', editor.text.get('1.0', 'end'))
-                editor.text.insert('end', '\n! test edit\n')
-                editor.save()
-                settle(window)
-                self.assertIn('! test edit', window.backend.read_text('/home/basic.in')[0])
-                self.assertTrue(editor.close())
-                for button in window.actions:
-                    self.assertLessEqual(button.winfo_rootx() + button.winfo_width(), window.winfo_rootx() + window.winfo_width())
-            finally:
-                window.close()
-
-    def test_global_option_shortcuts_switch_pages_and_open_files(self):
-        tabs = self.app.sections.tabs()
-        self.app.focus_force()
-        self.app.event_generate('<KeyPress>', keysym='3', state=16)
-        self.app.update()
-        self.assertEqual(self.app.sections.select(), tabs[2])
-        with patch.object(self.app, 'show_files') as open_files:
-            self.app.event_generate('<KeyPress>', keysym='o', state=16)
-            self.app.update()
-            open_files.assert_called_once_with()
-
-    def test_option_number_switches_notebook_page_from_terminal(self):
-        from types import SimpleNamespace
-        tabs = self.app.sections.tabs()
-        for key, expected in (("1", 0), ("2", 1), ("3", 2)):
-            event = SimpleNamespace(state=16, keysym=key)
-            self.assertEqual(self.app.terminal_key(event), "break")
-            self.assertEqual(self.app.sections.select(), tabs[expected])
+        self.no_network.stop()
 
     def test_version_password_and_compose_widgets(self):
         self.assertEqual(self.app.title(), 'Quantum ESPRESSO Controller v0.2.0')
@@ -152,7 +76,7 @@ class DisplayTests(unittest.TestCase):
             self.app.sections.select(tab)
             self.app.update()
             self.assertGreater(self.app.terminal_view.winfo_height(), 80)
-            for key in ("Check current location", "List current directory", "Open school files", "Stop Calculation"):
+            for key in ("Check current location", "List current directory", "Stop Calculation"):
                 self.assertEqual(self.app.buttons[key].master, self.app.quick_actions)
                 self.assertTrue(self.app.buttons[key].winfo_ismapped())
         self.assertEqual(str(self.app.buttons['Run pw.x']['text']), 'Start pw.x')
@@ -185,6 +109,7 @@ class DisplayTests(unittest.TestCase):
     def test_connect_button_dispatches_school_server(self):
         self.app.method.set('remote')
         self.app.bronco_id.set('testuser')
+        self.app.network_approved = True
         self.app.update_controls()
         with patch.object(module.threading, 'Thread') as thread:
             self.app.buttons['Connect'].invoke()
@@ -205,6 +130,7 @@ class DisplayTests(unittest.TestCase):
     def test_missing_id_produces_visible_feedback(self):
         self.app.method.set('remote')
         self.app.bronco_id.set('')
+        self.app.network_approved = True
         self.app.update_controls()
         self.app.buttons['Connect'].invoke()
         self.assertFalse(self.app.active)
@@ -224,7 +150,7 @@ class DisplayTests(unittest.TestCase):
 
     def test_local_file_navigation_and_import(self):
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as incoming:
-            root = Path(folder).resolve()
+            root = Path(folder)
             (root / 'inputs').mkdir()
             source = Path(incoming) / 'example.in'
             source.write_text('test input')

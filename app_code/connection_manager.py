@@ -243,7 +243,14 @@ class ConnectionControls:
                     break
 
         except Exception as error:
-            self.events.put(("error", "School connection failed. Check the network and login details." if method == "remote" else str(error)))
+            message = str(error).strip() or type(error).__name__
+            if method == "remote":
+                # Preserve a useful SSH error without ever displaying the password.
+                password = self.login_secret.password if self.login_secret is not None else ""
+                if password:
+                    message = message.replace(password, "[hidden]")
+                message = "School connection failed: " + message
+            self.events.put(("error", message))
             if terminal and method == "remote":
                 try:
                     terminal.close()
