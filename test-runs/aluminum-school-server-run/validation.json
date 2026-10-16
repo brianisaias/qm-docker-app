@@ -1,0 +1,38 @@
+{
+  "status": "Both calculations completed on school server via the app interactive SSH terminal; pw.x exit code 0.",
+  "server_working_directory": "~/Al_test_20260919",
+  "cif_conversion": "cif2cell successfully converted an FCC Al CIF based on the supplied Al.cif cell and space group. It warned occupancy was missing and assumed full occupancy.",
+  "primitive_cell": {
+    "space_group": "Fm-3m (225)",
+    "lattice_angstrom": 4.03892969,
+    "atoms_per_primitive_cell": 1
+  },
+  "pseudopotential_sha256_local": "450c947cbbf30c33a5a77685bbe9a270947816f8a93837c02c749d0ee4e3ab4a",
+  "runs": [
+    {
+      "input": "Al_smoke.in",
+      "k_mesh": "2x2x2",
+      "cutoffs_Ry": {
+        "wavefunction": 50,
+        "density": 200
+      },
+      "exit_code": 0,
+      "converged": true,
+      "job_done": true,
+      "total_energy_Ry": -39.55249867
+    },
+    {
+      "input": "Al_basic.in",
+      "k_mesh": "7x7x7",
+      "cutoffs_Ry": {
+        "wavefunction": 50,
+        "density": 200
+      },
+      "exit_code": 0,
+      "converged": true,
+      "job_done": true,
+      "total_energy_Ry": -39.5061351
+    }
+  ],
+  "notes": "The pseudopotential downloaded on the server matched the local UPF SHA-256. The local example Al.upf.txt has equivalent UPF XML content. Server stdout files remain in ~/Al_test_20260919 and have not been downloaded."
+}
