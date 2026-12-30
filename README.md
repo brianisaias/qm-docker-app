@@ -41,7 +41,27 @@ These are repository-recorded smoke tests, not a convergence study or independen
 
 ## Interface preview
 
-An authentic screenshot of the desktop application has not yet been committed. Useful future screenshots: the connection view with personal details hidden, calculation controls with a completed output, and the remote file browser.
+Actual screenshots of the v0.4.0 Tkinter application, launched using its repository source on an isolated Linux virtual display. These are offline interface captures: no Docker container, remote account or calculation was connected. Disabled controls reflect that disconnected state. The server address was obscured in the capture.
+
+### Connection workspace
+
+![Quantum ESPRESSO Controller — connection workspace](docs/images/gui-connection.png)
+
+Select local Docker or an authorized remote SSH connection, configure the Compose file, and view connection status.
+
+### Calculation workspace
+
+![Quantum ESPRESSO Controller — calculation workspace](docs/images/gui-calculations.png)
+
+A step-by-step interface for checking the solver, creating a calculation folder, reviewing input files, running pw.x, and checking the results.
+
+### Files and user workspace
+
+![Quantum ESPRESSO Controller — file management workspace](docs/images/gui-files.png)
+
+Controls for shared local files and user context. A connected file-browser screenshot is not yet available.
+
+[Capture run on GitHub Actions](https://github.com/brianisaias/qm-docker-app/actions/runs/52675320179)
 
 ## Getting started
 
