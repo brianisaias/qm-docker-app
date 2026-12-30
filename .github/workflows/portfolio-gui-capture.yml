@@ -1,0 +1,57 @@
+name: Capture desktop GUI
+on:
+  push:
+    branches: [portfolio-gui-capture]
+    paths: ['.github/workflows/portfolio-gui-capture.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install runtime and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-tk python3-venv xvfb xauth imagemagick
+          python3 -m venv /tmp/qe-gui-venv
+          /tmp/qe-gui-venv/bin/pip install -r requirements.txt pillow
+      - name: Capture actual Tkinter application (offline)
+        run: |
+          mkdir -p docs/images
+          xvfb-run -a -s '-screen 0 1280x1024x24' /tmp/qe-gui-venv/bin/python - <<'PY'
+          from app_code.window import QuantumApp
+          from PIL import ImageGrab, ImageDraw
+          from pathlib import Path
+          app = QuantumApp()
+          app.geometry("1080x900+50+50")
+          app.update()
+          for idx, name in enumerate(("connection", "calculations", "files")):
+              app.sections.select(idx)
+              app.update_idletasks()
+              app.update()
+              x, y = app.winfo_rootx(), app.winfo_rooty()
+              im = ImageGrab.grab(bbox=(x, y, x+app.winfo_width(), y+app.winfo_height()))
+              if idx == 0:
+                  def redact(widget):
+                      for child in widget.winfo_children():
+                          try:
+                              if "SSH ·" in str(child.cget("text")) and child.winfo_ismapped():
+                                  x1, y1 = child.winfo_rootx()-x, child.winfo_rooty()-y
+                                  ImageDraw.Draw(im).rectangle((x1,y1,x1+child.winfo_width(),y1+child.winfo_height()),fill="#ffffff")
+                          except Exception:
+                              pass
+                          redact(child)
+                  redact(app)
+              im.save(Path("docs/images") / ("gui-"+name+".png"))
+          app.destroy()
+          PY
+      - name: Save screenshots to capture branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f docs/images/gui-*.png
+          git commit -m 'docs: capture offline application GUI'
+          git push origin HEAD:portfolio-gui-capture
