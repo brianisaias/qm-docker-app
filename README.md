@@ -1,45 +1,69 @@
 # Quantum ESPRESSO Controller
 
-Python desktop controls for local Quantum Mobile Docker and a school SSH server.
+**Python desktop application for managing computational materials simulations on a local Docker container or an authorized remote Linux server.**
 
-## What changed in v0.2.0
+This application brings connection management, calculation execution, file management and terminal output into one graphical workspace. It is a controller for Quantum ESPRESSO, not a replacement for its density functional theory (DFT) solver.
 
-- **Choose Docker Compose File** identifies the selected Compose file and filters for both `.yml` and `.yaml`. The existing saved-path behavior is preserved; the app does not bundle your Compose file or scientific data.
-- School login checks for **GlobalProtect connected to `vpn.connect.cpp.edu`** first. If no connected VPN is detected, it checks Wi-Fi for **eduroam**. A detected VPN takes priority in the displayed result. Until an approved connection is detected, the Bronco ID, masked password field, and school Connect button are disabled. Use **Check school network** after changing networks. The result names the detected connection in the network status and activity log, for example `Connected Wi-Fi: eduroam | School login available` or `Connected VPN: GlobalProtect (vpn.connect.cpp.edu) | School login available`. The worker rechecks before starting SSH.
-- Windows checks Wi-Fi with `netsh` and the GlobalProtect adapter with PowerShell. macOS uses `networksetup`, with a System Profiler fallback for Macs that incorrectly report Wi-Fi as disconnected, plus `scutil` and `ifconfig` for VPN detection. The fallback checks only the active network, not nearby networks, and may take up to 40 seconds. Missing commands, unavailable interfaces, privacy restrictions that hide the SSID, and detection errors leave school login disabled with a warning. A running GlobalProtect app alone is not proof of a connected VPN. Approval requires a live VPN interface and the latest GlobalProtect client status reporting Connected with portal `vpn.connect.cpp.edu`; a saved portal or another VPN does not qualify. The app reads only the tail of the local PanGPA status log and does not copy or display its contents. If that log is missing, unreadable, or uses an unsupported format, VPN verification fails and the app checks eduroam instead.
-- The Bronco password is held only in memory while connecting. The field clears when connection starts; the worker discards its copy after submitting it to SSH, or on failure, cancellation, or disconnection. **The app never permanently saves the Bronco password** in files, settings, logs, or credentials storage, and never passes it as a command argument. Authentication output after automatic password submission is withheld to prevent credential echo. SSH host-key verification remains enabled.
-- Local Docker and school SSH sessions automatically report their real shell user and absolute folder, for example `Current user: max | Folder: /home/max/work`. This describes the connected terminal, not the host Mac/Windows user. The result stays visible across tabs and clears on disconnection.
-- **Check current location** in the toolbar above the tabs refreshes the result after `cd` or a user switch. Use it at a shell prompt; paths containing spaces are supported. **Use local max account** also refreshes the actual location.
-- Windows and macOS terminal backends remain supported. The testing window title is **Quantum ESPRESSO Controller v0.2.0**. `app_code/settings.py` holds the central Python `VERSION` constant; the root `VERSION` file contains `0.2.0`, with a regression test checking they agree.
+**Stack:** Python · Tkinter · Docker Compose · SSH/SFTP · Quantum ESPRESSO
 
-## Run in PyCharm
+**Version:** 0.4.0 (testing; see [VERSION](VERSION)).
 
-1. Open this project and select a Python interpreter with tkinter support.
-2. Run the app. If terminal packages are missing, first-time setup installs them into the current Python environment. Internet access is needed only for installation; setup shows errors and allows retry. You can also install manually with `python -m pip install -r requirements.txt`.
-3. Run `main.py`.
+## How it works
 
-For local use, open Docker Desktop and choose your own Compose YAML file. The service must be named `quantum-mobile`, with the user `max` and a work directory at `/home/max/work`. The Compose file and scientific data are not included in this repository.
-
-For remote use, join an approved school network, select School Server, check the network, and enter your Bronco ID and password. OpenSSH connects to `10.104.94.21` and handles normal host-key verification. For SSH keys or interactive multi-factor authentication, leave the password field blank and answer the normal terminal prompts instead. Automatic password authentication times out after 60 seconds; close the connection and retry if needed. The configured server address is in `app_code/settings.py`.
-
-## Controls
-
-The toolbar above the tabs stays visible on every tab: **Check current location**, **List current directory** (including hidden files in the connected terminal), and **Interrupt calculation**. Directory actions are enabled when connected and idle; interrupt remains available during a calculation.
-
-- **Connection:** open a local or remote terminal, disconnect, or stop the local container.
-- **Calculations:** start pw.x, run an existing input file, interrupt the foreground program, or check its location.
-- **Files & User:** manage the local shared folder, list remote files, or use the local max account.
-
-Disconnect interrupts the foreground terminal program and exits the shell; it does not stop the local container. Stop Docker shuts down the local container. File deletion is permanent and affects the shared host folder.
-
-## Development
-
-See [EDITING_GUIDE.md](EDITING_GUIDE.md) for the function-specific modules.
-
-Run offline regression tests:
-
-```text
-python -m unittest discover -s automated_checks -v
+```mermaid
+flowchart LR
+  UI[Desktop GUI] --> D[Local Docker]
+  UI --> S[Remote SSH / SFTP]
+  D --> Q[Quantum ESPRESSO pw.x]
+  S --> Q
+  Q --> O[Output log and energy check]
+  O --> UI
 ```
 
-The suite includes non-graphical network, login, Compose selection, location, and version checks, plus Tk UI regression tests. UI tests skip with a reason if a subprocess cannot initialize a graphical Tk session. Platform command responses are simulated; these tests do not establish compatibility with every Docker setup, GlobalProtect version, or school-server login. School-server file upload and job-scheduler integration are not implemented.
+*Architecture diagram based on the source code; not a screenshot.*
+
+| Workspace | What it does |
+| --- | --- |
+| Connection | Starts or connects to Quantum Mobile locally, or opens an authorized school-server session. |
+| Calculations | Checks the solver, prepares a working folder, reviews input/pseudopotential files, runs pw.x and checks the output. |
+| Files & User | Manages shared local files and remote files; remote browser code supports SFTP transfers, text editing and CIF conversion using cif2cell. |
+| Terminal & status | Displays session output, current user/folder and calculation activity. |
+
+## Recorded demonstration results
+
+| Test | k-point mesh | Final total energy | Completion |
+| --- | --- | ---: | --- |
+| [Local silicon SCF](test-runs/local-silicon-20260919/) | 7 × 7 × 7 | −93.45255564 Ry | 5 iterations; JOB DONE |
+| [Remote aluminum smoke test](test-runs/aluminum-school-server-run/) | 2 × 2 × 2 | −39.55249867 Ry | SCF converged |
+| [Remote aluminum course settings](test-runs/aluminum-school-server-run/) | 7 × 7 × 7 | −39.5061351 Ry | SCF converged |
+
+These are repository-recorded smoke tests, not a convergence study or independently reproduced benchmark. The [silicon raw output](test-runs/local-silicon-20260919/basic.out) is included; the aluminum raw outputs remain on the server according to its test notes.
+
+## Interface preview
+
+An authentic screenshot of the desktop application has not yet been committed. Useful future screenshots: the connection view with personal details hidden, calculation controls with a completed output, and the remote file browser.
+
+## Getting started
+
+1. Use a Python environment with Tkinter and install dependencies:
+   `python -m pip install -r requirements.txt`
+2. Run `python main.py` (or open main.py in PyCharm).
+3. For local calculations, start Docker Desktop and select the included [Compose file](compose.yaml) or a compatible user-provided configuration.
+4. For remote calculations, use an authorized network and account. Keep credentials private and retain SSH host-key verification.
+5. Follow the [example calculation workflow](examples/README.md).
+
+The local service uses Quantum Mobile, user max, and a shared work directory at /home/max/work. The application is designed for Windows and macOS. Remote access is institution-specific.
+
+## Project layout
+
+- [app_code/](app_code/): GUI, connection, calculation, file and terminal modules.
+- [automated_checks/](automated_checks/): regression tests.
+- [examples/](examples/): sample input and instructions.
+- [test-runs/](test-runs/): recorded calculation demonstrations.
+- [EDITING_GUIDE.md](EDITING_GUIDE.md): development guide.
+
+Run tests with `python -m unittest discover -s automated_checks -v`. Tests were not rerun during this documentation update. Scheduler integration is not implemented. File deletions can affect the shared host folder; use care.
+
+## Earlier release notes
+
+The earlier v0.2.0 documentation is retained in [docs/release-notes-v0.2.0.md](docs/release-notes-v0.2.0.md) for historical reference.
