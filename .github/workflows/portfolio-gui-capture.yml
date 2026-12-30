@@ -2,7 +2,6 @@ name: Capture desktop GUI
 on:
   push:
     branches: [portfolio-gui-capture]
-    paths: ['.github/workflows/portfolio-gui-capture.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -55,3 +54,4 @@ jobs:
           git add -f docs/images/gui-*.png
           git commit -m 'docs: capture offline application GUI'
           git push origin HEAD:portfolio-gui-capture
+# Capture workflow on the isolated branch.
