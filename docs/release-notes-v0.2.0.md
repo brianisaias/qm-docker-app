@@ -20,7 +20,7 @@ Python desktop controls for local Quantum Mobile Docker and a school SSH server.
 
 For local use, open Docker Desktop and choose your own Compose YAML file. The service must be named `quantum-mobile`, with the user `max` and a work directory at `/home/max/work`. The Compose file and scientific data are not included in this repository.
 
-For remote use, join an approved school network, select School Server, check the network, and enter your Bronco ID and password. OpenSSH connects to `10.104.94.21` and handles normal host-key verification. For SSH keys or interactive multi-factor authentication, leave the password field blank and answer the normal terminal prompts instead. Automatic password authentication times out after 60 seconds; close the connection and retry if needed. The configured server address is in `app_code/settings.py`.
+For remote use, join an approved school network, select School Server, check the network, and enter your Bronco ID and password. OpenSSH connects to `<your-school-server>` and handles normal host-key verification. For SSH keys or interactive multi-factor authentication, leave the password field blank and answer the normal terminal prompts instead. Automatic password authentication times out after 60 seconds; close the connection and retry if needed. The configured server address is in `app_code/settings.py`.
 
 ## Controls
 
